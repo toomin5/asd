@@ -1,0 +1,4 @@
+# 1. 라즈베리 파이에서 가상환경 생성
+python -m venv .venv
+# 2. 필수 라이브러리들 한 방에 설치
+.venv/bin/pip install pymavlink fastapi uvicorn Jinja2 websockets pydantic

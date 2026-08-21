@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>드론 자율주행 웹 관제 플랫폼 (Web GCS)</title>
+    <!-- Tailwind CSS (가독성 높은 UI 구성을 위해 사용) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet.js 지도 라이브러리 -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen flex flex-col font-sans">
+
+    <!-- 1. 상단 타이틀 바 -->
+    <header class="bg-gray-800 border-b border-gray-700 px-6 py-4 flex justify-between items-center shadow-lg">
+        <div class="flex items-center space-x-3">
+            <h1 class="text-2xl font-bold tracking-wide">자율주행 드론 관제 플랫폼 (Web GCS)</h1>
+        </div>
+        <div class="flex flex-col items-end">
+            <div id="conn-badge" class="px-3 py-1 rounded-full text-sm font-semibold bg-red-600 text-white animate-pulse">
+                드론 오프라인 (연결 대기 중...)
+            </div>
+            <!-- 자율주행 상태 안내 바 -->
+            <div id="mission-status-badge" class="text-xs text-teal-400 mt-1 font-semibold">
+                자율주행 상태: 대기 중
+            </div>
+        </div>
+    </header>
+
+    <!-- 2. 메인 컨텐츠 영역 -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-4 p-6 gap-6">
+        
+        <!-- 2.1 좌측 패널: 드론 실시간 계기판 & 조종 버튼 -->
+        <section class="lg:col-span-1 flex flex-col space-y-6">
+            
+            <!-- 드론 실시간 계기판 카드 -->
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-5 shadow-md">
+                <h2 class="text-lg font-bold text-teal-400 mb-4 border-b border-gray-700 pb-2">실시간 드론 계기판</h2>
+                
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="bg-gray-750 p-3 rounded-lg border border-gray-700">
+                        <p class="text-xs text-gray-400">시동 상태</p>
+                        <p id="txt-armed" class="text-lg font-bold text-red-500">DISARMED</p>
+                    </div>
+                    <div class="bg-gray-750 p-3 rounded-lg border border-gray-700">
+                        <p class="text-xs text-gray-400">비행 모드</p>
+                        <p id="txt-mode" class="text-lg font-bold text-yellow-400">STABILIZE</p>
+                    </div>
+                    <div class="bg-gray-750 p-3 rounded-lg border border-gray-700 col-span-2">
+                        <p class="text-xs text-gray-400">배터리 정보</p>
+                        <p id="txt-battery" class="text-lg font-bold text-teal-400">0.00V (0%)</p>
+                    </div>
+                    <div class="bg-gray-750 p-3 rounded-lg border border-gray-700">
+                        <p class="text-xs text-gray-400">현재 고도 (Altitude)</p>
+                        <p id="txt-alt" class="text-xl font-black text-purple-400">0.00 m</p>
+                    </div>
+                    <div class="bg-gray-750 p-3 rounded-lg border border-gray-700">
+                        <p class="text-xs text-gray-400">방위각 (Yaw)</p>
+                        <p id="txt-yaw" class="text-xl font-black text-yellow-500">0.00 °</p>
+                    </div>
+                    <div class="bg-gray-750 p-3 rounded-lg border border-gray-700 col-span-2">
+                        <p class="text-xs text-gray-400">상대 좌표 (North, East)</p>
+                        <p id="txt-pos" class="text-md font-bold text-green-400">N: 0.00m, E: 0.00m</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 자율 미션 실행 제어기 (투박하고 가독성 좋은 어두운 톤) -->
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-5 shadow-md flex flex-col space-y-4">
+                <h2 class="text-lg font-bold text-teal-400 border-b border-gray-700 pb-2 flex justify-between items-center">
+                    <span>자율주행 제어기</span>
+                    <span id="txt-mission-step" class="text-xs bg-gray-700 text-teal-300 px-2 py-0.5 rounded-full font-bold">STEP 0</span>
+                </h2>
+                
+                <p class="text-xs text-gray-400 leading-relaxed">
+                    시동부터 이륙, 목표 좌표 비행 후 안전 착륙까지 전 과정을 프로그램이 스스로 비행 시나리오에 따라 완전히 자동 제어하는 자율주행 기능입니다.
+                </p>
+
+                <!-- 자율 미션 비행 시작 버튼 -->
+                <button onclick="startAutoMission()" class="w-full bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white font-bold py-3 px-4 rounded-lg shadow transition duration-200 text-md">
+                    자율주행 시작
+                </button>
+            </div>
+
+            <!-- 수동 예비 제어 패널 (축소) -->
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-4 shadow-md text-xs">
+                <details>
+                    <summary class="cursor-pointer font-semibold text-gray-400 hover:text-gray-300">수동 예비 제어 도구 (클릭하여 열기)</summary>
+                    <div class="space-y-3 mt-3">
+                        <button onclick="sendAction('/api/arm')" class="w-full bg-red-800 hover:bg-red-700 text-white py-2 rounded-lg font-bold">강제 시동</button>
+                        <button onclick="sendAction('/api/land')" class="w-full bg-yellow-800 hover:bg-yellow-700 text-white py-2 rounded-lg font-bold">즉시 착륙</button>
+                    </div>
+                </details>
+            </div>
+
+        </section>
+
+        <!-- 2.2 우측 패널: 실시간 지도 -->
+        <section class="lg:col-span-3 bg-gray-800 border border-gray-700 rounded-xl p-4 shadow-md flex flex-col min-h-[500px]">
+            <h2 class="text-lg font-bold text-teal-400 mb-2 font-semibold">실시간 위치 관제 지도</h2>
+            <div id="map" class="flex-1 rounded-lg border border-gray-700 overflow-hidden shadow-inner"></div>
+        </section>
+
+    </main>
+
+    <footer class="bg-gray-800 border-t border-gray-700 px-6 py-2 text-center text-xs text-gray-500">
+        자율주행 드론 웹 관제 플랫폼 &copy; 2026. ArduPilot SITL Web GCS Console.
+    </footer>
+
+    <script>
+        console.log("[GCS WEB] 프론트엔드 연동 자바스크립트 초기화 로드 시작...");
+        
+        const homeLat = 37.5666453;
+        const homeLng = 127.1999382;
+        
+        const map = L.map('map').setView([homeLat, homeLng], 17);
+        
+        L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&hl=ko', {
+            maxZoom: 20,
+            attribution: '&copy; Google Maps'
+        }).addTo(map);
+
+        const droneMarker = L.circleMarker([homeLat, homeLng], {
+            color: '#14b8a6',
+            fillColor: '#06b6d4',
+            fillOpacity: 0.8,
+            radius: 12
+        }).addTo(map);
+        droneMarker.bindPopup("<b>가상 드론 위치 (출발지)</b>").openPopup();
+
+        // 새 목적지 마커 추가
+        const destLat = 37.5535138;
+        const destLng = 127.2148727;
+        const destMarker = L.marker([destLat, destLng]).addTo(map);
+        destMarker.bindPopup("<b>자율비행 목적지 (반환점)</b>");
+
+        function nedToLatLng(north, east) {
+            const lat = homeLat + (north / 111320.0);
+            const lng = homeLng + (east / (111320.0 * Math.cos(homeLat * Math.PI / 180.0)));
+            return [lat, lng];
+        }
+
+        let ws;
+        function connectWebsocket() {
+            const wsUrl = "ws://" + window.location.host + "/ws";
+            console.log(`[GCS WEB] Websocket 연결 시도 중 -> ${wsUrl}`);
+            
+            ws = new WebSocket(wsUrl);
+            
+            ws.onopen = () => {
+                console.log("[GCS WEB] Websocket 연결 성공!");
+                const badge = document.getElementById("conn-badge");
+                badge.innerText = "드론 온라인 (연결됨)";
+                badge.className = "px-3 py-1 rounded-full text-sm font-semibold bg-green-600 text-white shadow-lg";
+            };
+            
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    
+                    document.getElementById("txt-armed").innerText = data.armed ? "ARMED (시동)" : "DISARMED (대기)";
+                    document.getElementById("txt-armed").className = data.armed ? "text-lg font-bold text-green-400" : "text-lg font-bold text-red-500";
+                    
+                    document.getElementById("txt-mode").innerText = data.mode;
+                    document.getElementById("txt-battery").innerText = `${data.battery_voltage.toFixed(2)}V (${data.battery_remaining}%)`;
+                    document.getElementById("txt-alt").innerText = `${data.alt.toFixed(2)} m`;
+                    document.getElementById("txt-yaw").innerText = `${data.yaw.toFixed(1)} °`;
+                    document.getElementById("txt-pos").innerText = `N: ${data.pos_x.toFixed(2)}m, E: ${data.pos_y.toFixed(2)}m`;
+                    
+                    // 자율 비행 상태 & 단계 텍스트 동적 업데이트
+                    document.getElementById("mission-status-badge").innerText = `자율주행 상태: ${data.mission_status}`;
+                    document.getElementById("txt-mission-step").innerText = data.mission_step;
+                    
+                    // 실시간 로그창 제거에 따른 렌더링 로직 생략
+                    
+                    // 한국 서울 하남대로 510 시연장 기준 가상 투사 (Map Projection)
+                    // 서울 홈 위치를 기준으로 상대적 로컬 미터 변위(pos_x, pos_y)를 연산하여 마커를 스무스하게 이동시킵니다!
+                    const newLatLng = nedToLatLng(data.pos_x, data.pos_y);
+                    droneMarker.setLatLng(newLatLng);
+                    
+                    // 최초 1회 한국 서울 시연 위치로 지도를 포커싱합니다.
+                    if (!window.mapCentered) {
+                        map.setView(newLatLng, 18);
+                        window.mapCentered = true;
+                    }
+                } catch (e) {
+                    console.error("[GCS WEB] 데이터 파싱 에러:", e);
+                }
+            };
+            
+            ws.onerror = (error) => {
+                console.error("[GCS WEB] Websocket 오류 발생:", error);
+            };
+            
+            ws.onclose = (event) => {
+                console.warn(`[GCS WEB] Websocket 연결 닫힘 (코드: ${event.code}). 재연결 시도 중...`);
+                const badge = document.getElementById("conn-badge");
+                badge.innerText = "드론 오프라인 (재연결 중...)";
+                badge.className = "px-3 py-1 rounded-full text-sm font-semibold bg-red-600 text-white animate-pulse";
+                setTimeout(connectWebsocket, 2000);
+            };
+        }
+        
+        connectWebsocket();
+
+        async function sendAction(url, data = {}) {
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await response.json();
+                console.log(`[GCS WEB] API 응답 수신 <- ${url}`, result);
+                return result;
+            } catch (error) {
+                console.error(`[GCS WEB] API 요청 실패 -> ${url}:`, error);
+                return { status: "error", message: error.toString() };
+            }
+        }
+
+        // 버튼 한 번으로 시나리오 자율주행 실행
+        async function startAutoMission() {
+            await sendAction('/api/auto_mission');
+        }
+
+        // 시연 백업 데모 모드 실행
+        async function startDemoMission() {
+            await sendAction('/api/demo_mission');
+        }
+    </script>
+</body>
+</html>
